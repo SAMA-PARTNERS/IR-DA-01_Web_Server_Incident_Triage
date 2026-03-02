@@ -1,0 +1,15 @@
+---
+- name: Install curl
+  apt:
+    name: [curl]
+    update_cache: yes
+
+- name: Replay a small set of requests (best-effort)
+  shell: |
+    set -e
+    UA="sqlmap/1.7.2"
+    T="http://10.10.50.20"
+    curl -s -A "$UA" "$T/wp-login.php" >/dev/null || true
+    curl -s -A "$UA" "$T/?id=1%20UNION%20SELECT%201,2,3--" >/dev/null || true
+    curl -s -A "$UA" "$T/health?ref=ORYX%7BIRDA01_SRCIP_10.10.50.30%7D" >/dev/null || true
+  changed_when: false

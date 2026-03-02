@@ -1,0 +1,226 @@
+{
+  "title": "IR-DA-01 Web Server Incident Triage (ORYXYBER)",
+  "description": "Detection & Analysis lab: triage a web alert using large NGINX logs and a supporting PCAP, extract IOCs, and produce an escalation-ready summary.",
+  "prerequisites": [
+    "Linux CLI (grep/awk/sort)",
+    "HTTP basics (methods, status codes, headers)",
+    "Basic incident triage workflow"
+  ],
+  "outcomes": [
+    "1. Establish a triage window and identify dominant source(s) of suspicious activity.",
+    "2. Extract IOCs from web logs and packet capture (IP, URI patterns, User-Agent).",
+    "3. Distinguish reconnaissance/probing from exploitation attempts using evidence.",
+    "4. Recommend immediate next steps that preserve evidence and reduce risk."
+  ],
+  "state": "UNRELEASED",
+  "estimated_duration": 75,
+  "variant_sandboxes": false,
+  "levels": [
+    {
+      "title": "Info",
+      "level_type": "INFO_LEVEL",
+      "order": 0,
+      "estimated_duration": 0,
+      "minimal_possible_solve_time": null,
+      "content": "# IR‑DA‑01 — Web Server Incident Triage\n\n**Context:** Web01 is generating alert noise consistent with automated probing and attempted exploitation.\nYou will validate the alert and extract actionable indicators.\n\n## Evidence\n- `web01`: `/var/log/nginx/access.log`, `/var/log/nginx/error.log` (**seeded; multi‑MB**)\n- `analyst`: `/home/user/case/ir-da-01_traffic.pcap`\n\n## Deliverable mindset\nWrite your findings as if you’re handing off to an on‑call lead: concise, evidence‑backed, actionable.\n\n**Flag format:** `ORYX{...}`\n"
+    },
+    {
+      "title": "Access",
+      "level_type": "ACCESS_LEVEL",
+      "order": 1,
+      "estimated_duration": 0,
+      "minimal_possible_solve_time": null,
+      "passkey": "start",
+      "cloud_content": "Open **analyst** console and login:\n\n- Username: `user`\n- Password: `Password123`\n\nCheck connectivity:\n- `ping -c 2 web01`\n\nSubmit: `start`\n",
+      "local_content": "ORYXYBER cloud sandbox."
+    },
+    {
+      "title": "IOC 1 — Dominant Source IP",
+      "level_type": "TRAINING_LEVEL",
+      "order": 2,
+      "estimated_duration": 20,
+      "minimal_possible_solve_time": 3,
+      "answer": "ORYX{IRDA01_SRCIP_10.10.50.30}",
+      "answer_variable_name": null,
+      "content": "Identify the dominant source IP driving suspicious requests in `web01:/var/log/nginx/access.log`.\n\nSubmit: `ORYX{IRDA01_SRCIP_<ip>}`",
+      "solution": "Use `awk '{print $1}' access.log | sort | uniq -c | sort -nr | head` then validate suspicious lines for the top IP with `grep`.",
+      "solution_penalized": false,
+      "hints": [
+        {
+          "title": "Counting IPs",
+          "content": "`awk '{print $1}' /var/log/nginx/access.log | sort | uniq -c | sort -nr | head`",
+          "hint_penalty": 0,
+          "order": 0
+        }
+      ],
+      "incorrect_answer_limit": 20,
+      "attachments": [],
+      "max_score": 100,
+      "variant_answers": false,
+      "reference_solution": [],
+      "mitre_techniques": [
+        {
+          "technique_key": "TA0043.T1595"
+        },
+        {
+          "technique_key": "TA0001.T1190"
+        }
+      ],
+      "expected_commands": [],
+      "commands_required": false
+    },
+    {
+      "title": "IOC 2 — Automation Indicator (User-Agent)",
+      "level_type": "TRAINING_LEVEL",
+      "order": 3,
+      "estimated_duration": 20,
+      "minimal_possible_solve_time": 4,
+      "answer": "ORYX{IRDA01_UA_SQLMAP}",
+      "answer_variable_name": null,
+      "content": "Find a high-confidence automation indicator (tooling) in HTTP headers.\n\nSubmit: `ORYX{IRDA01_UA_SQLMAP}`",
+      "solution": "List User-Agents with `awk -F\\\" '{print $6}' access.log | sort | uniq -c | sort -nr | head` then confirm with `grep -i sqlmap access.log`.",
+      "solution_penalized": false,
+      "hints": [
+        {
+          "title": "User-Agent field",
+          "content": "In combined logs, User-Agent is usually the 6th quoted field.",
+          "hint_penalty": 0,
+          "order": 0
+        }
+      ],
+      "incorrect_answer_limit": 20,
+      "attachments": [],
+      "max_score": 100,
+      "variant_answers": false,
+      "reference_solution": [],
+      "mitre_techniques": [
+        {
+          "technique_key": "TA0001.T1190"
+        }
+      ],
+      "expected_commands": [],
+      "commands_required": false
+    },
+    {
+      "title": "PCAP Corroboration",
+      "level_type": "TRAINING_LEVEL",
+      "order": 4,
+      "estimated_duration": 20,
+      "minimal_possible_solve_time": 4,
+      "answer": "ORYX{IRDA01_PCAP_HTTP_80}",
+      "answer_variable_name": null,
+      "content": "Use the packet capture on **analyst** (`/home/user/case/ir-da-01_traffic.pcap`) to confirm the primary application protocol and destination port for the suspicious traffic.\n\nSubmit: `ORYX{IRDA01_PCAP_HTTP_80}`",
+      "solution": "Start with `tshark -r file.pcap -q -z conv,tcp | head` then validate with a filter: `tshark -r file.pcap -Y 'tcp.dstport==80' | head`.",
+      "solution_penalized": false,
+      "hints": [
+        {
+          "title": "Fast conversation view",
+          "content": "`tshark -q -z conv,tcp` quickly surfaces who talked to whom.",
+          "hint_penalty": 0,
+          "order": 0
+        }
+      ],
+      "incorrect_answer_limit": 20,
+      "attachments": [],
+      "max_score": 100,
+      "variant_answers": false,
+      "reference_solution": [],
+      "mitre_techniques": [
+        {
+          "technique_key": "TA0001.T1190"
+        }
+      ],
+      "expected_commands": [],
+      "commands_required": false
+    },
+    {
+      "title": "Assessment",
+      "level_type": "ASSESSMENT_LEVEL",
+      "order": 5,
+      "estimated_duration": 10,
+      "minimal_possible_solve_time": null,
+      "instructions": "Base your answers on evidence (logs + PCAP).",
+      "assessment_type": "TEST",
+      "questions": [
+        {
+          "question_type": "MCQ",
+          "text": "Which observation best supports an exploitation attempt (not ordinary browsing)?",
+          "points": 100,
+          "penalty": 0,
+          "order": 0,
+          "answer_required": true,
+          "choices": [
+            {
+              "text": "Single GET / with status 200",
+              "correct": false,
+              "order": 0
+            },
+            {
+              "text": "Repeated probes of admin paths plus injection-like query strings",
+              "correct": true,
+              "order": 1
+            },
+            {
+              "text": "A browser User-Agent exists in logs",
+              "correct": false,
+              "order": 2
+            },
+            {
+              "text": "One 404 response occurred",
+              "correct": false,
+              "order": 3
+            }
+          ]
+        },
+        {
+          "question_type": "EMI",
+          "text": "Match each immediate action to its intent.",
+          "points": 100,
+          "penalty": 0,
+          "order": 1,
+          "answer_required": true,
+          "extended_matching_options": [
+            {
+              "text": "Contain",
+              "order": 0
+            },
+            {
+              "text": "Preserve evidence",
+              "order": 1
+            },
+            {
+              "text": "Enrich/confirm",
+              "order": 2
+            },
+            {
+              "text": "Communicate",
+              "order": 3
+            }
+          ],
+          "extended_matching_statements": [
+            {
+              "text": "Block the dominant source IP at the edge/WAF",
+              "order": 0,
+              "correct_option_order": 0
+            },
+            {
+              "text": "Copy access/error logs and record the triage window",
+              "order": 1,
+              "correct_option_order": 1
+            },
+            {
+              "text": "Review 200 responses on suspicious URIs for impact",
+              "order": 2,
+              "correct_option_order": 2
+            },
+            {
+              "text": "Notify on‑call lead with IOCs and a short impact note",
+              "order": 3,
+              "correct_option_order": 3
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

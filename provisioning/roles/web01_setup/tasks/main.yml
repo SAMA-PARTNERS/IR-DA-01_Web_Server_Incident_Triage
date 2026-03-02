@@ -1,0 +1,148 @@
+---
+- name: Install nginx and tools
+  apt:
+    name:
+      - nginx
+      - curl
+    update_cache: yes
+
+- name: Ensure /opt/oryxyber exists
+  file:
+    path: /opt/oryxyber
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Ensure nginx running
+  service:
+    name: nginx
+    state: started
+    enabled: yes
+
+- name: Deploy landing page
+  copy:
+    dest: /var/www/html/index.html
+    mode: "0644"
+    content: |
+      <html><head><title>ORYXYBER Web01</title></head>
+      <body>
+        <h1>ORYXYBER - Web01</h1>
+        <p>Internal demo service used for Incident Response labs.</p>
+      </body></html>
+
+- name: Deploy log seeding script (creates realistic, large evidence set)
+  copy:
+    dest: /opt/oryxyber/seed_logs.sh
+    mode: "0755"
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+
+      ACCESS="/var/log/nginx/access.log"
+      ERROR="/var/log/nginx/error.log"
+      MARKER="/opt/oryxyber/.seeded_nginx_logs_v1_4"
+
+      mkdir -p /opt/oryxyber
+      mkdir -p "$(dirname "$ACCESS")"
+
+      # idempotency: only seed once
+      if [[ -f "$MARKER" ]]; then
+        exit 0
+      fi
+
+      # backup existing logs if any
+      cp -f "$ACCESS" "${ACCESS}.preoryx" 2>/dev/null || true
+      cp -f "$ERROR"  "${ERROR}.preoryx"  2>/dev/null || true
+
+      : > "$ACCESS"
+      : > "$ERROR"
+
+      # ---- Access log (large + realistic mix) --------------------------------
+      # We generate mostly benign traffic + a distinct burst of suspicious requests.
+      # Goal: produce multi-MB logs so trainees can practice filtering and pivoting.
+
+      UA_BROWSER="Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36"
+      UA_MOBILE="Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/120.0.0.0 Mobile Safari/537.36"
+      UA_BOT="Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)"
+      UA_SQLMAP="sqlmap/1.7.2"
+
+      # helper to print combined log format lines
+      log_line() {
+        local ip="$1"; local ts="$2"; local req="$3"; local code="$4"; local bytes="$5"; local ref="$6"; local ua="$7"
+        printf '%s - - [%s] "%s" %s %s "%s" "%s"\n' "$ip" "$ts" "$req" "$code" "$bytes" "$ref" "$ua"
+      }
+
+      # create 120k benign requests (~10-15MB depending on line length)
+      # timestamps are fixed-format to keep deterministic evidence
+      for i in $(seq 1 120000); do
+        sec=$((i % 60))
+        ts=$(printf '04/Feb/2026:10:12:%02d +0000' "$sec")
+
+        # rotate through common endpoints
+        case $((i % 6)) in
+          0) req='GET / HTTP/1.1'; code=200; bytes=615; ua="$UA_BROWSER" ;;
+          1) req='GET /static/app.js HTTP/1.1'; code=200; bytes=200; ua="$UA_BROWSER" ;;
+          2) req='GET /static/style.css HTTP/1.1'; code=200; bytes=310; ua="$UA_BROWSER" ;;
+          3) req='GET /favicon.ico HTTP/1.1'; code=404; bytes=153; ua="$UA_BROWSER" ;;
+          4) req='GET /robots.txt HTTP/1.1'; code=404; bytes=153; ua="$UA_BOT" ;;
+          5) req='GET /api/status HTTP/1.1'; code=200; bytes=98; ua="$UA_MOBILE" ;;
+        esac
+
+        # two normal client IPs (office NAT + VPN pool)
+        if (( i % 2 == 0 )); then ip="10.10.50.10"; else ip="10.10.50.11"; fi
+        log_line "$ip" "$ts" "$req" "$code" "$bytes" "-" "$ua" >> "$ACCESS"
+      done
+
+      # suspicious burst from attacker IP (web recon + injection attempts)
+      for j in $(seq 1 3500); do
+        sec=$((j % 60))
+        ts=$(printf '04/Feb/2026:10:13:%02d +0000' "$sec")
+        ip="10.10.50.30"
+
+        case $((j % 8)) in
+          0) req='GET /wp-login.php HTTP/1.1'; code=404; bytes=153 ;;
+          1) req='GET /admin/ HTTP/1.1'; code=404; bytes=153 ;;
+          2) req='GET /phpmyadmin/ HTTP/1.1'; code=404; bytes=153 ;;
+          3) req='GET /?id=1%20UNION%20SELECT%201,2,3-- HTTP/1.1'; code=200; bytes=615 ;;
+          4) req='GET /api/v1/export?file=../../../../etc/passwd HTTP/1.1'; code=404; bytes=153 ;;
+          5) req='GET /search?q=%3Cscript%3Ealert(1)%3C/script%3E HTTP/1.1'; code=200; bytes=615 ;;
+          6) req='GET /server-status HTTP/1.1'; code=404; bytes=153 ;;
+          7) req='GET /?q=%27%20OR%201%3D1-- HTTP/1.1'; code=200; bytes=615 ;;
+        esac
+
+        # embed the "flag-like" reference once (for optional validation in training)
+        if [[ "$j" -eq 1337 ]]; then
+          ref='ORYX{IRDA01_SRCIP_10.10.50.30}'
+        else
+          ref='-'
+        fi
+
+        log_line "$ip" "$ts" "$req" "$code" "$bytes" "$ref" "$UA_SQLMAP" >> "$ACCESS"
+      done
+
+      # ---- Error log (large + correlates with suspicious paths) ---------------
+      # Generate repeated 404 errors and upstream timeouts to emulate stress.
+      for k in $(seq 1 20000); do
+        sec=$((k % 60))
+        # nginx error log timestamp format
+        ts=$(printf '2026/02/04 10:13:%02d' "$sec")
+        rid=$((1000 + k))
+        case $((k % 4)) in
+          0) path="/var/www/html/wp-login.php"; req='GET /wp-login.php HTTP/1.1' ;;
+          1) path="/var/www/html/phpmyadmin/"; req='GET /phpmyadmin/ HTTP/1.1' ;;
+          2) path="/var/www/html/server-status"; req='GET /server-status HTTP/1.1' ;;
+          3) path="/var/www/html/api/v1/export"; req='GET /api/v1/export?file=../../../../etc/passwd HTTP/1.1' ;;
+        esac
+        printf '%s [error] 1234#1234: *%s open() "%s" failed (2: No such file or directory), client: 10.10.50.30, server: _, request: "%s", host: "10.10.50.20"\n'           "$ts" "$rid" "$path" "$req" >> "$ERROR"
+      done
+
+      chmod 0644 "$ACCESS" "$ERROR"
+
+      # restart nginx (best effort)
+      systemctl restart nginx 2>/dev/null || service nginx restart 2>/dev/null || true
+
+      touch "$MARKER"
+
+- name: Run seed script
+  command: /opt/oryxyber/seed_logs.sh

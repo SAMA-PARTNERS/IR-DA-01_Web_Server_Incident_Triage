@@ -1,0 +1,48 @@
+---
+- name: Install triage toolset
+  apt:
+    name:
+      - jq
+      - ripgrep
+      - tshark
+      - curl
+      - dnsutils
+      - net-tools
+      - python3
+      - less
+      - vim
+    update_cache: yes
+
+- name: Create case workspace
+  file:
+    path: /home/user/case
+    state: directory
+    owner: user
+    group: user
+    mode: "0755"
+
+- name: Deploy case briefing
+  copy:
+    dest: /home/user/case/briefing.txt
+    owner: user
+    group: user
+    mode: "0644"
+    content: |
+      ORYXYBER SOC - Case IR-DA-01 (Web Triage)
+      ---------------------------------------
+      Target: web01 (10.10.50.20)
+      Symptom: burst of suspicious HTTP requests and probing patterns.
+
+      Deliverables:
+      - Dominant source IP (IOC)
+      - Automation indicator (User-Agent)
+      - 3 malicious URI examples
+      - Immediate next steps (contain + preserve evidence)
+
+- name: Copy evidence PCAP
+  copy:
+    src: ir-da-01_traffic.pcap
+    dest: /home/user/case/ir-da-01_traffic.pcap
+    owner: user
+    group: user
+    mode: "0644"

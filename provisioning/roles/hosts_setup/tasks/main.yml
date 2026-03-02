@@ -1,0 +1,20 @@
+---
+- name: Set hostname to inventory name
+  ansible.builtin.hostname:
+    name: "{{ inventory_hostname }}"
+
+- name: Build lab hosts entries from inventory
+  ansible.builtin.set_fact:
+    oryxyber_hosts_lines: "{{ (oryxyber_hosts_lines | default([])) + [ (hostvars[item].ansible_host | default(hostvars[item].inventory_hostname)) ~ ' ' ~ item ] }}"
+  loop: "{{ groups['all'] }}"
+
+- name: Ensure ORYXYBER lab hostnames resolve locally via /etc/hosts
+  ansible.builtin.blockinfile:
+    path: /etc/hosts
+    create: true
+    marker: "# {mark} ORYXYBER LAB HOSTS"
+    block: |
+      {% for line in (oryxyber_hosts_lines | default([])) | unique | sort %}
+      {{ line }}
+      {% endfor %}
+  become: true

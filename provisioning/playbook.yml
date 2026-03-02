@@ -1,0 +1,45 @@
+---
+- name: Basic console compatibility (optional)
+  hosts:
+    - routers
+    - hosts
+  gather_facts: yes
+  become: yes
+  tasks:
+    - include_role:
+        name: disable-qxl
+      when: ansible_os_family == 'Debian'
+
+- name: Configure lab hostname resolution
+  hosts: all
+  gather_facts: yes
+  become: yes
+  roles:
+    - role: hosts_setup
+
+- name: Configure user access for trainees
+  hosts: user_accessible_nodes
+  become: yes
+  roles:
+    - role: user-access
+      user_access_username: user
+      user_access_password: Password123
+      user_access_sudo: true
+
+- name: Provision web server evidence (NGINX + logs)
+  hosts: grp-web
+  become: yes
+  roles:
+    - role: web01_setup
+
+- name: Provision analyst toolkit and evidence pack
+  hosts: grp-analyst
+  become: yes
+  roles:
+    - role: analyst_setup
+
+- name: (Optional) Replay traffic once from attacker to web01 (best-effort)
+  hosts: grp-attacker
+  become: yes
+  roles:
+    - role: attacker_setup
